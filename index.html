@@ -1,230 +1,149 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta charset="UTF-8">
   <title>ScamShield NG</title>
-  <link rel="stylesheet" href="style.css" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <link rel="stylesheet" href="style.css">
 </head>
+
 <body>
 
-  <!-- Header -->
-  <header class="header">
-    <div class="container header-inner">
-      <div class="brand">
-        <div class="logo">SS</div>
-        <div class="brand-text">
-          <div class="brand-name">ScamShield NG</div>
-          <div class="brand-tag">Scam detection + digital safety tools</div>
-        </div>
-      </div>
+<!-- HEADER -->
+<header class="header">
 
-      <nav class="nav">
-        <a href="#home">Home</a>
-        <a href="#password">Password Check</a>
-        <a href="#quiz">Quiz</a>
-        <a href="#guide">Safety Guide</a>
-        <a href="#about">About</a>
-      </nav>
-    </div>
-  </header>
-
-  <main id="home">
-    <!-- Hero / Tool -->
-    <section class="section">
-      <div class="container grid">
-        <div>
-          <h1>Check suspicious messages instantly.</h1>
-          <p class="lead">
-            Paste any suspicious message or link. ScamShield NG will flag red-flags and show a transparent risk score breakdown.
-          </p>
-
-          <div class="card tool-card">
-            <label class="label" for="scamInput">Paste message or link</label>
-            <textarea class="textarea" id="scamInput" placeholder="Example: URGENT! Your account will be blocked in 10 minutes. Click bit.ly/... and send OTP"></textarea>
-
-            <div class="tool-actions">
-  <button class="btn btn-primary" id="analyzeBtn">🔍 Analyze Message</button>
-  <button class="btn btn-ghost" id="clearBtn">Clear</button>
-  <button class="btn btn-ghost" id="exportBtn" disabled>⬇ Export Report</button>
-  <button class="btn btn-ghost" id="reportBtn" disabled>🚩 Report Scam</button>
-</div>
-
-            <!-- Results (hidden until analysis) -->
-            <div class="results" id="results" hidden>
-              <div class="results-top">
-                <span id="riskBadge" class="badge safe">Safe</span>
-                <div class="score">
-                  <div class="score-label">Risk Score</div>
-                  <div class="score-value" id="riskScore">0%</div>
-                </div>
-              </div>
-
-              <div class="results-grid">
-                <div class="results-col">
-                  <h3>Detected factors</h3>
-                  <ul class="list" id="factorList"></ul>
-                </div>
-                <div class="results-col">
-                  <h3>Recommended actions</h3>
-                  <ul class="list" id="actionList"></ul>
-                </div>
-              </div>
-
-              <div class="muted small" id="urlNote"></div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Side panel -->
-        <aside class="card side-card">
-          <h2>How to use</h2>
-          <ol class="steps">
-            <li>Paste the suspicious message or link.</li>
-            <li>Click <b>Analyze Message</b>.</li>
-            <li>Read the risk score and what triggered it.</li>
-            <li>Follow recommended actions.</li>
-          </ol>
-
-          <div class="divider"></div>
-
-          <h2>Examples to test</h2>
-          <div class="examples">
-            <button class="chip" data-example="URGENT!!! Your account will be blocked. Click bit.ly/secure-login and send OTP immediately.">Bank/OTP scam</button>
-            <button class="chip" data-example="Congratulations! You have won ₦50,000. Claim now at http://claim-bonus.xyz/win">Fake reward link</button>
-            <button class="chip" data-example="Hi bro, are you coming for class today?">Normal message</button>
-          </div>
-        </aside>
-        <div class="divider"></div>
-
-<h2>Recent Reports</h2>
-<p class="muted small">Last 5 scam reports saved on this device.</p>
-
-<div class="reports-box" id="reportsBox">
-  <div class="small muted">No reports yet.</div>
-</div>
-
-<div class="tool-actions" style="margin-top:12px;">
-  <button class="btn btn-ghost" id="clearReportsBtn">🗑 Clear Reports</button>
-</div>
-      </div>
-    </section>
-
-    <!-- Password section -->
-    <section class="section" id="password">
-      <div class="container">
-        <div class="section-head">
-          <h2>Password Strength Checker</h2>
-          <p class="muted">Test password strength locally on your device (nothing is uploaded).</p>
-        </div>
-
-        <div class="card">
-          <label class="label" for="pwdInput">Enter a password</label>
-          <input class="input" id="pwdInput" type="password" placeholder="Type password..." />
-
-          <div class="pwd-row">
-            <div class="meter">
-              <div class="meter-bar" id="pwdBar" style="width: 0%;"></div>
-            </div>
-            <div class="pwd-status" id="pwdStatus">—</div>
-          </div>
-
-          <ul class="list" id="pwdTips"></ul>
-        </div>
-      </div>
-    </section>
-
-    <!-- Quiz section (simple placeholder MVP) -->
-    <section class="section" id="quiz">
-      <div class="container">
-        <div class="section-head">
-          <h2>Quick Scam Quiz</h2>
-          <p class="muted">A short quiz to improve awareness.</p>
-        </div>
-
-      <div class="card">
-  <div class="quiz-top">
-    <div class="small muted" id="quizProgress">Question 1/5</div>
-    <h3 id="quizQuestion">Loading question...</h3>
+  <div class="logo-area">
+    <img src="assets/logo.png" class="logo-icon">
+    <h1>ScamShield NG</h1>
   </div>
 
-  <div class="quiz-options" id="quizOptions"></div>
+  <nav>
+    <a href="#checker">Scam Checker</a>
+    <a href="#link">Link Inspector</a>
+    <a href="#reports">Reports</a>
+    <a href="#quiz">Quiz</a>
+  </nav>
 
-  <div class="divider"></div>
+</header>
 
-  <div class="quiz-bottom">
-    <button class="btn btn-ghost" id="quizPrevBtn" disabled>← Previous</button>
-    <button class="btn btn-primary" id="quizNextBtn">Next →</button>
-    <button class="btn btn-ghost" id="quizRestartBtn" hidden>Restart</button>
-  </div>
 
-  <div class="quiz-feedback small muted" id="quizFeedback" hidden></div>
-  <div class="quiz-score" id="quizScore" hidden></div>
-</div>
-</div>
+<!-- HERO SECTION -->
+<section class="hero">
+
+  <h2>Protect Yourself From Online Scams</h2>
+
+  <p>
+    ScamShield NG helps you detect scam messages and inspect suspicious links before clicking them.
+  </p>
+
 </section>
 
-    <!-- Safety guide -->
-    <section class="section" id="guide">
-      <div class="container">
-        <div class="section-head">
-          <h2>Safety Guide</h2>
-          <p class="muted">Short, Nigeria-focused tips you can act on.</p>
-        </div>
 
-        <div class="accordion">
-          <details class="card">
-            <summary>How to verify suspicious links</summary>
-            <ul class="list">
-              <li>Don’t click shortened links (bit.ly) from unknown senders.</li>
-              <li>Check domain spelling (e.g., “g00gle” vs “google”).</li>
-              <li>Prefer official apps and verified websites.</li>
-            </ul>
-          </details>
+<!-- SCAM MESSAGE CHECKER -->
+<section id="checker" class="tool-section">
 
-          <details class="card">
-            <summary>OTP rules (never break)</summary>
-            <ul class="list">
-              <li>Never share OTP, PIN, or verification codes — even with “bank staff”.</li>
-              <li>Banks typically don’t contact you on WhatsApp for OTP.</li>
-            </ul>
-          </details>
+  <h2>Scam Message Checker</h2>
 
-          <details class="card">
-            <summary>Common Nigerian scam patterns</summary>
-            <ul class="list">
-              <li>“Account will be blocked in 10 minutes” panic messages.</li>
-              <li>Fake vendor pages asking for “delivery fee first”.</li>
-              <li>“Double your money” investment promises.</li>
-            </ul>
-          </details>
-        </div>
-      </div>
-    </section>
+  <textarea
+    id="scamInput"
+    placeholder="Paste suspicious message here..."
+  ></textarea>
 
-    <!-- About -->
-    <section class="section" id="about">
-      <div class="container">
-        <div class="card">
-          <h2>About ScamShield NG</h2>
-          <p class="muted">
-            ScamShield NG is a preventive digital safety platform built to help Nigerians detect scam patterns and improve security habits.
-            This MVP uses explainable rule-based scoring (keywords + patterns).
-          </p>
-          <p class="small muted">
-            Disclaimer: This tool provides awareness guidance and is not a substitute for official law enforcement or bank support.
-          </p>
-        </div>
-      </div>
-    </section>
-  </main>
+  <button id="analyzeBtn">Analyze Message</button>
 
-  <footer class="footer">
-    <div class="container footer-inner">
-      <div class="small muted">© 2026 ScamShield NG — Built for Digital Inclusion</div>
-    </div>
-  </footer>
+  <div id="results" class="results-box" hidden>
 
-  <script src="script.js"></script>
+    <h3>Result</h3>
+
+    <p>
+      Risk Level:
+      <span id="riskBadge"></span>
+    </p>
+
+    <p>
+      Risk Score:
+      <span id="riskScore"></span>
+    </p>
+
+    <h4>Indicators</h4>
+
+    <ul id="factorList"></ul>
+
+  </div>
+
+</section>
+
+
+<!-- PHISHING LINK INSPECTOR -->
+<section id="link" class="tool-section">
+
+  <h2>Phishing Link Inspector</h2>
+
+  <input
+    type="text"
+    id="linkInput"
+    placeholder="Paste suspicious URL here (must start with http:// or https://)"
+  >
+
+  <button id="inspectBtn">Inspect Link</button>
+
+  <div id="linkResult" class="results-box" hidden>
+
+    <h3>Link Analysis</h3>
+
+    <p><strong>Domain:</strong> <span id="domainName"></span></p>
+    <p><strong>Protocol:</strong> <span id="protocolType"></span></p>
+    <p><strong>TLD:</strong> <span id="tldName"></span></p>
+    <p><strong>Verdict:</strong> <span id="linkVerdict"></span></p>
+    <p><strong>Google Safe Browsing:</strong> <span id="safeBrowsingStatus"></span></p>
+    <p><strong>urlscan Report:</strong> <span id="urlscanReport"></span></p>
+
+    <h4>Indicators</h4>
+    <ul id="linkIndicators"></ul>
+
+  </div>
+
+</section>
+
+
+<!-- COMMUNITY REPORTS -->
+<section id="reports" class="tool-section">
+
+  <h2>Community Scam Reports</h2>
+
+  <button id="reportBtn">Report Scam</button>
+
+  <div id="reportsBox"></div>
+
+</section>
+
+
+<!-- SCAM QUIZ -->
+<section id="quiz" class="tool-section">
+
+  <h2>Scam Awareness Quiz</h2>
+
+  <p id="quizQuestion"></p>
+
+  <div id="quizOptions"></div>
+
+  <p id="quizScore" hidden></p>
+
+</section>
+
+
+<!-- FOOTER -->
+<footer>
+
+  <p>
+    ScamShield NG — Helping users stay safe from phishing and online scams.
+  </p>
+
+</footer>
+
+
+<script src="script.js"></script>
+
 </body>
 </html>

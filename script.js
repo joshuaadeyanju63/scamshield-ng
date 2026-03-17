@@ -1,676 +1,343 @@
-// =========================
-// ScamShield NG — Engine
-// =========================
-
-function normalize(text) {
-  return (text || "").toLowerCase().replace(/\s+/g, " ").trim();
-}
-
-function clamp(n, min, max) {
-  return Math.max(min, Math.min(max, n));
-}
-
-function addFactor(factors, label, points) {
-  factors.push({ label, points });
-}
-
-function sumPoints(factors) {
-  return factors.reduce((acc, f) => acc + f.points, 0);
-}
-
-const KEYWORD_RULES = [
-  {
-    key: "urgency",
-    label: "Urgency language detected",
-    points: 15,
-    patterns: [
-      "urgent", "immediately", "act now", "asap", "last warning",
-      "limited time", "final notice", "in 10 minutes", "in 5 minutes"
-    ],
-  },
-  {
-    key: "threat",
-    label: "Threat / fear language detected",
-    points: 20,
-    patterns: [
-      "account blocked", "account will be blocked", "account suspended",
-      "legal action", "reported to police", "your line will be barred"
-    ],
-  },
-  {
-    key: "otp",
-    label: "OTP / verification code request detected",
-    points: 25,
-    patterns: [
-      "otp", "one time password", "verification code", "confirm code",
-      "send code", "share code", "provide code"
-    ],
-  },
-  {
-    key: "money_request",
-    label: "Money / payment request detected",
-    points: 20,
-    patterns: [
-      "send money", "transfer", "payment required", "pay now",
-      "make payment", "pay a fee", "account number", "bank details",
-      "deposit", "charges apply"
-    ],
-  },
-  {
-    key: "investment_promise",
-    label: "Investment / reward promise detected",
-    points: 25,
-    patterns: [
-      "double your money", "guaranteed returns", "risk free", "earn daily",
-      "instant profit", "investment opportunity", "click to claim",
-      "you have won", "claim reward"
-    ],
-  },
-  {
-    key: "loan_scam",
-    label: "Loan scam indicators detected",
-    points: 20,
-    patterns: ["instant loan", "no bvn", "no collateral", "loan approved", "quick loan", "get loan now"],
-  },
-];
-
-function detectUrls(rawText) {
-  const urlRegex =
-    /((https?:\/\/)?(www\.)?[a-z0-9][a-z0-9-]{1,61}\.[a-z]{2,}(\/[^\s]*)?)/gi;
-  const matches = rawText.match(urlRegex) || [];
-  return [...new Set(matches.map((u) => u.trim()))];
-}
-
-function isSuspiciousUrl(url) {
-  const u = url.toLowerCase();
-  const shorteners = ["bit.ly", "tinyurl.com", "t.co", "cutt.ly", "rebrand.ly", "is.gd", "rb.gy"];
-  if (shorteners.some((s) => u.includes(s))) return { suspicious: true, reason: "URL shortener detected" };
-  if (u.startsWith("http://")) return { suspicious: true, reason: "Non-secure http link detected" };
-
-  const digitCount = (u.match(/\d/g) || []).length;
-  if (digitCount >= 6) return { suspicious: true, reason: "Unusual number-heavy link detected" };
-
-  const riskyTlds = [".xyz", ".top", ".info", ".click", ".icu", ".site", ".live", ".online"];
-  if (riskyTlds.some((tld) => u.includes(tld))) return { suspicious: true, reason: "Risky domain extension detected" };
-
-  if (u.length >= 60) return { suspicious: true, reason: "Overly long link detected" };
-
-  return { suspicious: false, reason: "" };
-}
-
-function hasExcessiveCaps(originalText) {
-  const caps = originalText.match(/[A-Z]/g) || [];
-  const allLetters = originalText.match(/[A-Za-z]/g) || [];
-  if (allLetters.length < 20) return false;
-  return (caps.length / allLetters.length) >= 0.4;
-}
-
-function hasManyExclamations(originalText) {
-  return (originalText.match(/!/g) || []).length >= 3;
-}
-
-function hasMoneySymbols(text) {
-  return /[₦$£€]/.test(text);
-}
-
-function applyCompoundBonuses(flags, factors) {
-  if (flags.urgency && flags.money_request) addFactor(factors, "Compound risk: urgency + money request", 10);
-  if (flags.suspicious_link && flags.otp) addFactor(factors, "Compound risk: suspicious link + OTP request", 15);
-  if (flags.threat && flags.suspicious_link) addFactor(factors, "Compound risk: threat + suspicious link", 10);
-  if (flags.investment_promise && flags.money_request) addFactor(factors, "Compound risk: investment promise + money request", 10);
-}
-
-function analyzeScamText(inputText) {
-  const original = inputText || "";
-  const text = normalize(original);
-
-  const factors = [];
-  const flags = {
-    urgency: false,
-    threat: false,
-    otp: false,
-    money_request: false,
-    investment_promise: false,
-    loan_scam: false,
-    suspicious_link: false,
-  };
-
-  // Keyword detection
-  for (const rule of KEYWORD_RULES) {
-    const hit = rule.patterns.some((p) => text.includes(p));
-    if (hit) {
-      addFactor(factors, rule.label, rule.points);
-      flags[rule.key] = true;
-    }
-  }
-
-  // Link pattern detection
-  const urls = detectUrls(original);
-  if (urls.length > 0) {
-    let suspiciousCount = 0;
-    const reasons = new Set();
-
-    for (const url of urls) {
-      const res = isSuspiciousUrl(url);
-      if (res.suspicious) {
-        suspiciousCount += 1;
-        reasons.add(res.reason);
-      }
-    }
-
-    if (suspiciousCount > 0) {
-      flags.suspicious_link = true;
-      addFactor(factors, "Suspicious link pattern detected", 30);
-      if (suspiciousCount >= 2) addFactor(factors, "Multiple suspicious links detected", 10);
-      for (const r of reasons) addFactor(factors, `Link detail: ${r}`, 0);
-    }
-  }
-
-  // Other patterns
-  if (hasExcessiveCaps(original)) addFactor(factors, "Excessive capital letters detected", 10);
-  if (hasManyExclamations(original)) addFactor(factors, "Too many exclamation marks detected", 10);
-  if (hasMoneySymbols(original) && (flags.investment_promise || flags.money_request)) {
-    addFactor(factors, "Money symbols combined with promise/request", 15);
-  }
-
-  // Compound bonuses
-  applyCompoundBonuses(flags, factors);
-
-  const rawScore = sumPoints(factors);
-  const score = clamp(rawScore, 0, 100);
-
-  let level = "Safe";
-  let badgeClass = "safe";
-  if (score >= 76) { level = "Extremely Dangerous"; badgeClass = "extreme"; }
-  else if (score >= 46) { level = "High Risk"; badgeClass = "danger"; }
-  else if (score >= 21) { level = "Suspicious"; badgeClass = "warn"; }
-
-  return { score, level, badgeClass, factors, urls };
-}
-
-// =========================
-// UI Hookup — Scam Checker
-// =========================
+// ===============================
+// SCAM MESSAGE CHECKER
+// ===============================
 
 const scamInput = document.getElementById("scamInput");
 const analyzeBtn = document.getElementById("analyzeBtn");
-const clearBtn = document.getElementById("clearBtn");
-const exportBtn = document.getElementById("exportBtn");
-const reportBtn = document.getElementById("reportBtn");
-
-const reportsBox = document.getElementById("reportsBox");
-const clearReportsBtn = document.getElementById("clearReportsBtn");
-
 const results = document.getElementById("results");
 const riskBadge = document.getElementById("riskBadge");
 const riskScore = document.getElementById("riskScore");
 const factorList = document.getElementById("factorList");
-const actionList = document.getElementById("actionList");
-const urlNote = document.getElementById("urlNote");
 
-let lastAnalysis = null;
+const reportBtn = document.getElementById("reportBtn");
+const reportsBox = document.getElementById("reportsBox");
 
-// =========================
-// LocalStorage - Report System
-// =========================
+let lastScamMessage = "";
 
-const REPORTS_KEY = "scamshield_reports_v1";
+// Scam keywords
+const scamRules = [
+  { keyword: "urgent", points: 15, reason: "Urgency language detected" },
+  { keyword: "immediately", points: 15, reason: "Urgency language detected" },
+  { keyword: "account suspended", points: 20, reason: "Threat language detected" },
+  { keyword: "account blocked", points: 20, reason: "Threat language detected" },
+  { keyword: "click here", points: 15, reason: "Suspicious call-to-action detected" },
+  { keyword: "bit.ly", points: 20, reason: "Shortened link detected" },
+  { keyword: "otp", points: 25, reason: "OTP request detected" },
+  { keyword: "verification code", points: 25, reason: "Verification code request detected" },
+  { keyword: "send money", points: 20, reason: "Financial request detected" },
+  { keyword: "transfer", points: 20, reason: "Money transfer language detected" },
+  { keyword: "double your money", points: 25, reason: "Investment scam pattern detected" },
+  { keyword: "guaranteed return", points: 25, reason: "Investment scam promise detected" },
+  { keyword: "loan approved", points: 20, reason: "Loan scam pattern detected" },
+  { keyword: "no bvn", points: 20, reason: "Suspicious loan wording detected" },
+  { keyword: "claim now", points: 15, reason: "Pressure language detected" }
+];
 
-function loadReports() {
-  try {
-    return JSON.parse(localStorage.getItem(REPORTS_KEY) || "[]");
-  } catch {
-    return [];
-  }
-}
+analyzeBtn.addEventListener("click", () => {
+  const message = scamInput.value.trim().toLowerCase();
+  lastScamMessage = scamInput.value.trim();
 
-function saveReports(reports) {
-  localStorage.setItem(REPORTS_KEY, JSON.stringify(reports));
-}
-
-function formatDate(iso) {
-  const d = new Date(iso);
-  return d.toLocaleString();
-}
-
-function renderReports() {
-  const reports = loadReports().slice(0, 5);
-
-  reportsBox.innerHTML = "";
-
-  if (reports.length === 0) {
-    reportsBox.innerHTML = `<div class="small muted">No reports yet.</div>`;
+  if (!message) {
+    alert("Please paste a suspicious message first.");
     return;
   }
 
-  reports.forEach((r) => {
+  let score = 0;
+  let factors = [];
+
+  scamRules.forEach(rule => {
+    if (message.includes(rule.keyword)) {
+      score += rule.points;
+      factors.push(`${rule.reason} (+${rule.points})`);
+    }
+  });
+
+  // Extra checks
+  const exclamations = (message.match(/!/g) || []).length;
+  if (exclamations >= 3) {
+    score += 10;
+    factors.push("Too many exclamation marks detected (+10)");
+  }
+
+  const upperOriginal = scamInput.value;
+  const upperLetters = (upperOriginal.match(/[A-Z]/g) || []).length;
+  const totalLetters = (upperOriginal.match(/[A-Za-z]/g) || []).length;
+  if (totalLetters > 10 && upperLetters / totalLetters > 0.4) {
+    score += 10;
+    factors.push("Excessive capital letters detected (+10)");
+  }
+
+  if (score > 100) score = 100;
+
+  let level = "";
+  let badgeClass = "";
+
+  if (score <= 20) {
+    level = "SAFE";
+    badgeClass = "safe";
+  } else if (score <= 45) {
+    level = "SUSPICIOUS";
+    badgeClass = "warning";
+  } else {
+    level = "HIGH RISK";
+    badgeClass = "danger";
+  }
+
+  riskBadge.textContent = level;
+  riskBadge.className = badgeClass;
+  riskScore.textContent = `${score}%`;
+
+  factorList.innerHTML = "";
+  if (factors.length === 0) {
+    factorList.innerHTML = "<li>No suspicious indicators detected.</li>";
+  } else {
+    factors.forEach(factor => {
+      const li = document.createElement("li");
+      li.textContent = factor;
+      factorList.appendChild(li);
+    });
+  }
+
+  results.hidden = false;
+});
+
+// ===============================
+// COMMUNITY REPORTS (LOCAL STORAGE)
+// ===============================
+
+function loadReports() {
+  const saved = localStorage.getItem("scamReports");
+  return saved ? JSON.parse(saved) : [];
+}
+
+function saveReports(reports) {
+  localStorage.setItem("scamReports", JSON.stringify(reports));
+}
+
+function displayReports() {
+  const reports = loadReports();
+  reportsBox.innerHTML = "";
+
+  if (reports.length === 0) {
+    reportsBox.innerHTML = "<p>No scam reports yet.</p>";
+    return;
+  }
+
+  reports.forEach(report => {
     const div = document.createElement("div");
     div.className = "report-item";
-
-    const top = document.createElement("div");
-    top.className = "report-top";
-
-    const badge = document.createElement("span");
-    badge.className = `report-mini-badge ${r.badgeClass}`;
-    badge.textContent = `${r.level} • ${r.score}%`;
-
-    const meta = document.createElement("div");
-    meta.className = "report-meta";
-    meta.textContent = formatDate(r.reportedAt);
-
-    top.appendChild(badge);
-    top.appendChild(meta);
-
-    const text = document.createElement("div");
-    text.className = "report-text";
-    text.textContent = r.input.length > 180 ? (r.input.slice(0, 180) + "…") : r.input;
-
-    div.appendChild(top);
-    div.appendChild(text);
-
+    div.textContent = report;
     reportsBox.appendChild(div);
   });
 }
 
-// =========================
-// Helpers for UI rendering
-// =========================
-
-function renderList(ul, items) {
-  ul.innerHTML = "";
-  items.forEach((t) => {
-    const li = document.createElement("li");
-    li.textContent = t;
-    ul.appendChild(li);
-  });
-}
-
-function renderFactors(ul, factors) {
-  ul.innerHTML = "";
-  if (!factors.length) {
-    const li = document.createElement("li");
-    li.textContent = "No scam indicators detected.";
-    ul.appendChild(li);
-    return;
-  }
-  factors.forEach((f) => {
-    const li = document.createElement("li");
-    li.textContent = `${f.label}${f.points ? ` (+${f.points}%)` : ""}`;
-    ul.appendChild(li);
-  });
-}
-
-function getActions(score) {
-  return (score <= 20)
-    ? [
-        "No major scam indicators detected. Still stay cautious online.",
-        "Avoid sharing personal information with unknown contacts."
-      ]
-    : [
-        "Do NOT click suspicious links or download unknown files.",
-        "Do NOT share OTP, PIN, or verification codes with anyone.",
-        "Verify through official channels (bank app/official website).",
-        "Block and report the sender if it looks fraudulent."
-      ];
-}
-
-// Example chips (optional)
-document.querySelectorAll("[data-example]").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    scamInput.value = btn.getAttribute("data-example");
-    scamInput.focus();
-    results.hidden = true;
-    exportBtn.disabled = true;
-    reportBtn.disabled = true;
-    lastAnalysis = null;
-  });
-});
-
-analyzeBtn.addEventListener("click", () => {
-  const text = scamInput.value.trim();
-
-  if (!text) {
-    results.hidden = false;
-    riskBadge.textContent = "Safe";
-    riskBadge.className = "badge safe";
-    riskScore.textContent = "0%";
-    renderList(actionList, ["Paste a message or link above, then click Analyze."]);
-    renderFactors(factorList, []);
-    urlNote.textContent = "";
-
-    exportBtn.disabled = true;
-    reportBtn.disabled = true;
-    lastAnalysis = null;
-    return;
-  }
-
-  const r = analyzeScamText(text);
-  const actions = getActions(r.score);
-
-  results.hidden = false;
-  riskBadge.textContent = r.level;
-  riskBadge.className = `badge ${r.badgeClass}`;
-  riskScore.textContent = `${r.score}%`;
-
-  renderFactors(factorList, r.factors);
-  renderList(actionList, actions);
-
-  urlNote.textContent = (r.urls.length > 0) ? `Links detected: ${r.urls.join(" | ")}` : "";
-
-  lastAnalysis = {
-    input: text,
-    analyzedAt: new Date().toISOString(),
-    ...r,
-    actions
-  };
-
-  exportBtn.disabled = false;
-  reportBtn.disabled = false;
-});
-
-clearBtn.addEventListener("click", () => {
-  scamInput.value = "";
-  results.hidden = true;
-  exportBtn.disabled = true;
-  reportBtn.disabled = true;
-  lastAnalysis = null;
-});
-
-// Export report (downloads a .txt file)
-exportBtn.addEventListener("click", () => {
-  if (!lastAnalysis) return;
-
-  const lines = [];
-  lines.push("ScamShield NG — Analysis Report");
-  lines.push("--------------------------------");
-  lines.push(`Date: ${lastAnalysis.analyzedAt}`);
-  lines.push(`Risk Level: ${lastAnalysis.level}`);
-  lines.push(`Risk Score: ${lastAnalysis.score}%`);
-  lines.push("");
-  lines.push("Input:");
-  lines.push(lastAnalysis.input);
-  lines.push("");
-  lines.push("Detected Factors:");
-  if (lastAnalysis.factors.length === 0) {
-    lines.push("- None");
-  } else {
-    lastAnalysis.factors.forEach(f => {
-      lines.push(`- ${f.label}${f.points ? ` (+${f.points}%)` : ""}`);
-    });
-  }
-  lines.push("");
-  lines.push("Recommended Actions:");
-  lastAnalysis.actions.forEach(a => lines.push(`- ${a}`));
-
-  if (lastAnalysis.urls && lastAnalysis.urls.length > 0) {
-    lines.push("");
-    lines.push("Links Detected:");
-    lastAnalysis.urls.forEach(u => lines.push(`- ${u}`));
-  }
-
-  const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `scamshield-report-${Date.now()}.txt`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-
-  URL.revokeObjectURL(url);
-});
-
-// Report Scam — save to LocalStorage
 reportBtn.addEventListener("click", () => {
-  if (!lastAnalysis) return;
+  if (!lastScamMessage) {
+    alert("Analyze a message first before reporting.");
+    return;
+  }
 
   const reports = loadReports();
+  reports.unshift(lastScamMessage);
 
-  const report = {
-    input: lastAnalysis.input,
-    score: lastAnalysis.score,
-    level: lastAnalysis.level,
-    badgeClass: lastAnalysis.badgeClass,
-    factors: lastAnalysis.factors,
-    urls: lastAnalysis.urls || [],
-    reportedAt: new Date().toISOString(),
-  };
+  // Keep only latest 5
+  const latestReports = reports.slice(0, 5);
+  saveReports(latestReports);
+  displayReports();
 
-  reports.unshift(report);
-  saveReports(reports.slice(0, 50)); // keep max 50
-
-  renderReports();
-
-  reportBtn.textContent = "✅ Reported";
-  setTimeout(() => (reportBtn.textContent = "🚩 Report Scam"), 1200);
+  alert("Scam report saved successfully.");
 });
 
-clearReportsBtn.addEventListener("click", () => {
-  localStorage.removeItem(REPORTS_KEY);
-  renderReports();
-});
+displayReports();
 
-// Run on page load
-renderReports();
+// ===============================
+// PHISHING LINK INSPECTOR
+// ===============================
 
-// =========================
-// Password Strength (simple MVP)
-// =========================
-const pwdInput = document.getElementById("pwdInput");
-const pwdBar = document.getElementById("pwdBar");
-const pwdStatus = document.getElementById("pwdStatus");
-const pwdTips = document.getElementById("pwdTips");
+const linkInput = document.getElementById("linkInput");
+const inspectBtn = document.getElementById("inspectBtn");
+const linkResult = document.getElementById("linkResult");
+const domainName = document.getElementById("domainName");
+const protocolType = document.getElementById("protocolType");
+const tldName = document.getElementById("tldName");
+const linkIndicators = document.getElementById("linkIndicators");
+const linkVerdict = document.getElementById("linkVerdict");
+const safeBrowsingStatus = document.getElementById("safeBrowsingStatus");
+const urlscanReport = document.getElementById("urlscanReport");
 
-function passwordStrength(pwd) {
-  const tips = [];
-  let score = 0;
+inspectBtn.addEventListener("click", async () => {
+  const url = linkInput.value.trim();
 
-  if (pwd.length >= 8) score += 25; else tips.push("Use at least 8 characters.");
-  if (pwd.length >= 12) score += 10;
-
-  if (/[a-z]/.test(pwd)) score += 15; else tips.push("Add lowercase letters.");
-  if (/[A-Z]/.test(pwd)) score += 15; else tips.push("Add uppercase letters.");
-  if (/\d/.test(pwd)) score += 15; else tips.push("Add numbers.");
-  if (/[^A-Za-z0-9]/.test(pwd)) score += 20; else tips.push("Add symbols (e.g., @ # !).");
-
-  if (/password|1234|qwerty|admin/i.test(pwd)) {
-    score -= 20;
-    tips.push("Avoid common passwords like 'password' or '1234'.");
-  }
-
-  score = clamp(score, 0, 100);
-
-  let label = "Weak";
-  if (score >= 75) label = "Strong";
-  else if (score >= 45) label = "Medium";
-
-  return { score, label, tips };
-}
-
-pwdInput.addEventListener("input", () => {
-  const pwd = pwdInput.value;
-  if (!pwd) {
-    pwdBar.style.width = "0%";
-    pwdStatus.textContent = "—";
-    pwdTips.innerHTML = "";
+  if (!url) {
+    alert("Please paste a suspicious URL first.");
     return;
   }
 
-  const r = passwordStrength(pwd);
-  pwdBar.style.width = `${r.score}%`;
-  pwdStatus.textContent = `${r.label} (${r.score}%)`;
+  try {
+    // Local parsing first
+    const parsedUrl = new URL(url);
 
-  pwdTips.innerHTML = "";
-  r.tips.forEach((t) => {
-    const li = document.createElement("li");
-    li.textContent = t;
-    pwdTips.appendChild(li);
-  });
-});
+    domainName.textContent = parsedUrl.hostname;
+    protocolType.textContent = parsedUrl.protocol.replace(":", "");
+    const domainParts = parsedUrl.hostname.split(".");
+    tldName.textContent = domainParts[domainParts.length - 1];
 
-// =========================
-// Quiz — 5 questions + score
-// =========================
-const quizProgress = document.getElementById("quizProgress");
-const quizQuestion = document.getElementById("quizQuestion");
-const quizOptions = document.getElementById("quizOptions");
-const quizFeedback = document.getElementById("quizFeedback");
-const quizScore = document.getElementById("quizScore");
-
-const quizPrevBtn = document.getElementById("quizPrevBtn");
-const quizNextBtn = document.getElementById("quizNextBtn");
-const quizRestartBtn = document.getElementById("quizRestartBtn");
-
-const QUIZ = [
-  {
-    q: "A bank asks for your OTP via WhatsApp. What should you do?",
-    options: [
-      "Send the OTP quickly",
-      "Ignore and verify via official bank app/number",
-      "Click the link they sent first",
-      "Forward the OTP to a friend to confirm",
-    ],
-    correctIndex: 1,
-    explain: "Banks should never request OTP via WhatsApp/SMS. Verify using official channels only.",
-  },
-  {
-    q: "Which link is most suspicious?",
-    options: [
-      "https://www.mybank.com/login",
-      "https://mybank.com/security",
-      "http://mybank-secure-login.xyz/verify",
-      "https://mybank.com/help",
-    ],
-    correctIndex: 2,
-    explain: "Scammers often use look-alike domains and risky extensions, plus non-secure http links.",
-  },
-  {
-    q: "A message says: 'Act now! You will be arrested if you don’t pay today!' What is this?",
-    options: [
-      "Normal reminder",
-      "Fear/urgency scam tactic",
-      "Customer support",
-      "Official legal notice",
-    ],
-    correctIndex: 1,
-    explain: "Threat + urgency is a common social engineering tactic used in scams.",
-  },
-  {
-    q: "What should you do BEFORE paying an online vendor you don’t know?",
-    options: [
-      "Pay immediately to secure the item",
-      "Ask for verified reviews + do a reverse image search",
-      "Share your card details to speed up payment",
-      "Send your BVN for confirmation",
-    ],
-    correctIndex: 1,
-    explain: "Verify identity and proof (reviews, history, reverse image search). Never share BVN/card details.",
-  },
-  {
-    q: "The strongest password among these is:",
-    options: [
-      "Joshua123",
-      "password2026",
-      "J0shuaAdeyanju",
-      "G7!kP@2z#Qm9",
-    ],
-    correctIndex: 3,
-    explain: "Strong passwords are long, random, and include mixed character types.",
-  },
-];
-
-let quizIndex = 0;
-let quizAnswers = new Array(QUIZ.length).fill(null);
-
-function renderQuiz() {
-  const total = QUIZ.length;
-  const item = QUIZ[quizIndex];
-
-  quizProgress.textContent = `Question ${quizIndex + 1}/${total}`;
-  quizQuestion.textContent = item.q;
-
-  quizOptions.innerHTML = "";
-  item.options.forEach((opt, idx) => {
-    const btn = document.createElement("button");
-    btn.className = "btn btn-ghost";
-    btn.type = "button";
-    btn.textContent = opt;
-
-    if (quizAnswers[quizIndex] === idx) {
-      btn.style.borderColor = "var(--primary)";
-      btn.style.boxShadow = "0 0 0 4px rgba(11, 95, 255, 0.14)";
-    }
-
-    btn.addEventListener("click", () => {
-      quizAnswers[quizIndex] = idx;
-      quizFeedback.hidden = false;
-      const correct = idx === item.correctIndex;
-      quizFeedback.textContent = correct ? `✅ Correct. ${item.explain}` : `❌ Not correct. ${item.explain}`;
-      renderQuiz();
+    // Call backend API
+    const response = await fetch("/api/check-url", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ url })
     });
 
-    quizOptions.appendChild(btn);
-  });
+    const data = await response.json();
 
-  quizPrevBtn.disabled = quizIndex === 0;
-  quizNextBtn.textContent = (quizIndex === total - 1) ? "Finish" : "Next →";
+    if (!response.ok) {
+      alert(data.error || "Failed to inspect URL");
+      return;
+    }
 
-  quizScore.hidden = true;
-  quizRestartBtn.hidden = true;
-}
+    // Verdict
+    linkVerdict.textContent = data.verdict;
 
-function computeQuizScore() {
-  let correct = 0;
-  QUIZ.forEach((item, i) => {
-    if (quizAnswers[i] === item.correctIndex) correct += 1;
-  });
-  return { correct, total: QUIZ.length, percent: Math.round((correct / QUIZ.length) * 100) };
-}
+    // Safe Browsing result
+    if (data.safeBrowsing && data.safeBrowsing.checked) {
+      safeBrowsingStatus.textContent = data.safeBrowsing.flagged ? "Flagged" : "Not flagged";
+    } else {
+      safeBrowsingStatus.textContent = "Not configured";
+    }
 
-quizPrevBtn.addEventListener("click", () => {
-  if (quizIndex > 0) {
-    quizIndex -= 1;
-    quizFeedback.hidden = true;
-    renderQuiz();
+    // urlscan result
+    if (data.urlscan && data.urlscan.result) {
+      urlscanReport.innerHTML = `<a href="${data.urlscan.result}" target="_blank">View Report</a>`;
+    } else {
+      urlscanReport.textContent = "Not configured";
+    }
+
+    // Combine API reasons with your own local checks
+    let indicators = [...(data.reasons || [])];
+
+    if (parsedUrl.protocol === "http:") {
+      if (!indicators.includes("Non-secure HTTP detected")) {
+        indicators.push("Non-secure HTTP detected");
+      }
+    }
+
+    const riskyTlds = ["xyz", "top", "click", "info", "site", "live", "online", "icu"];
+    if (riskyTlds.includes(domainParts[domainParts.length - 1])) {
+      if (!indicators.includes("Risky top-level domain detected")) {
+        indicators.push("Risky top-level domain detected");
+      }
+    }
+
+    const shorteners = ["bit.ly", "tinyurl.com", "rb.gy", "t.co", "is.gd"];
+    if (shorteners.includes(parsedUrl.hostname)) {
+      if (!indicators.includes("URL shortener detected")) {
+        indicators.push("URL shortener detected");
+      }
+    }
+
+    const digits = (url.match(/\d/g) || []).length;
+    if (digits >= 6) {
+      if (!indicators.includes("Number-heavy URL detected")) {
+        indicators.push("Number-heavy URL detected");
+      }
+    }
+
+    // Display indicators
+    linkIndicators.innerHTML = "";
+    if (indicators.length === 0) {
+      linkIndicators.innerHTML = "<li>No obvious suspicious indicators detected.</li>";
+    } else {
+      indicators.forEach(indicator => {
+        const li = document.createElement("li");
+        li.textContent = indicator;
+        linkIndicators.appendChild(li);
+      });
+    }
+
+    linkResult.hidden = false;
+  } catch (error) {
+    alert("Please enter a valid URL starting with http:// or https://");
   }
 });
 
-quizNextBtn.addEventListener("click", () => {
-  const total = QUIZ.length;
+// ===============================
+// QUIZ SECTION
+// ===============================
 
-  if (quizIndex === total - 1) {
-    const s = computeQuizScore();
+const quizQuestion = document.getElementById("quizQuestion");
+const quizOptions = document.getElementById("quizOptions");
+const quizScore = document.getElementById("quizScore");
 
+const quizData = [
+  {
+    question: "A bank asks for your OTP through WhatsApp. What should you do?",
+    options: [
+      "Send it immediately",
+      "Ignore it and verify through official bank channels",
+      "Forward it to a friend",
+      "Click the link first"
+    ],
+    answer: 1
+  },
+  {
+    question: "Which link looks more suspicious?",
+    options: [
+      "https://gtbank.com",
+      "http://secure-login-bank.xyz",
+      "https://schoolportal.edu.ng",
+      "https://github.com"
+    ],
+    answer: 1
+  },
+  {
+    question: "What is a common phishing sign?",
+    options: [
+      "Secure HTTPS link",
+      "Official domain name",
+      "Urgent request for password or OTP",
+      "Educational content page"
+    ],
+    answer: 2
+  }
+];
+
+let currentQuestion = 0;
+let score = 0;
+
+function loadQuiz() {
+  const current = quizData[currentQuestion];
+  quizQuestion.textContent = current.question;
+  quizOptions.innerHTML = "";
+
+  current.options.forEach((option, index) => {
+    const div = document.createElement("div");
+    div.className = "quiz-option";
+    div.textContent = option;
+
+    div.addEventListener("click", () => {
+      if (index === current.answer) {
+        score++;
+      }
+      currentQuestion++;
+      loadNextStep();
+    });
+
+    quizOptions.appendChild(div);
+  });
+}
+
+function loadNextStep() {
+  if (currentQuestion < quizData.length) {
+    loadQuiz();
+  } else {
+    quizQuestion.textContent = "Quiz Completed";
+    quizOptions.innerHTML = "";
     quizScore.hidden = false;
-    quizScore.textContent = `Your Score: ${s.correct}/${s.total} (${s.percent}%)`;
-
-    quizRestartBtn.hidden = false;
-    quizFeedback.hidden = false;
-
-    if (s.percent >= 80) quizFeedback.textContent = "✅ Excellent! You can spot most scam patterns.";
-    else if (s.percent >= 50) quizFeedback.textContent = "🟡 Good effort. Review the explanations and stay alert.";
-    else quizFeedback.textContent = "🔴 You need more practice. Scammers rely on speed and panic—slow down and verify.";
-
-    quizNextBtn.disabled = true;
-    quizPrevBtn.disabled = true;
-    return;
+    quizScore.textContent = `Your Score: ${score} / ${quizData.length}`;
   }
+}
 
-  quizIndex += 1;
-  quizFeedback.hidden = true;
-  renderQuiz();
-});
-
-quizRestartBtn.addEventListener("click", () => {
-  quizIndex = 0;
-  quizAnswers = new Array(QUIZ.length).fill(null);
-  quizNextBtn.disabled = false;
-  quizPrevBtn.disabled = false;
-  quizFeedback.hidden = true;
-  quizScore.hidden = true;
-  quizRestartBtn.hidden = true;
-  renderQuiz();
-});
-
-renderQuiz();
+loadQuiz();
